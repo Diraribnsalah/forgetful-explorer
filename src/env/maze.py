@@ -92,3 +92,93 @@ def _bfs(grid : np.ndarray , start : Cell) -> tuple[np.ndarray , dict]:
     n = grid.shape[0]
     dist = np.full((n, n), -1, dtype=np.int32)
     dist[start] = 0
+    parent : dict[Cell , Optional[Cell]] = {start: None}
+    queue = deque([start])
+    while queue:
+        r, c = queue.popleft()
+        for dr, dc in DIRS:
+            nr , nc = r + dr, c + dc
+            if 0 <= nr < n and 0 <= nc < n and grid[nr, nc] == FLOOR and dist[nr, nc] == -1:
+                dist[nr, nc] = dist[r, c] + 1
+                parent[(nr, nc)] = (r, c)
+                queue.append((nr, nc))
+    return dist, parent
+
+def _path_to(parent : dict , goal : Cell) -> tuple[Cell , ...]:
+    """Role: rebuild the route start -> goal by following parent links backwards."""
+    path , cell = [], goal
+    while cell is not None:
+        path.append(cell)
+        cell = parent[cell]
+    return tuple(reversed(path))  # Return the path from start to goal
+
+def generate_maze(
+        seed : int ,
+        grid_size : int = 15 ,
+        start : Cell = (1, 1) ,
+        goal_mode : str = 'random' ,
+        min_goal_path_length : int = 20,
+        fixed_goal : Optional[Cell] = None
+) -> Maze :
+    """Role: main entry point. Build one complete Maze deterministically from a seed.
+ 
+    Steps: carve the layout, BFS from the start, then choose the goal.
+      goal_mode="random": pick (with the seeded RNG) a room at least
+        `min_goal_path_length` grid steps from the start. If none qualifies,
+        use the farthest room and set used_fallback=True.
+      goal_mode="fixed": use `fixed_goal` as given (debugging / baselines).
+    """
+    start = (int(start[0]) , int(start[1]))  # Ensure it's a tuple of ints
+    check_geometry(grid_size, start)
+
+    rng = np.random.default_rng(seed)
+    grid = _carve(grid_size, start, rng)
+    dist, parent = _bfs(grid, start)
+
+    used_fallback = False
+    if goal_mode == 'fixed':
+        goal = None if fixed_goal is None else (int(fixed_goal[0]), int(fixed_goal[1]))
+        if goal is None or goal == start or grid[goal] != FLOOR:
+            raise ValueError("goal_mode='fixed' needs fixed_goal: a floor cell other than start")
+    elif goal_mode == 'random':
+        rooms = [
+            (r,c)
+            for r in range(1, grid_size - 1, 2)
+            for c in range(1, grid_size - 1, 2)
+            if (r,c) != start
+        ]
+        candiates = [cell for cell in rooms if dist[cell] >= min_goal_path_length]
+        if candiates:
+            goal = candiates[int(rng.integers(len(candiates)))]
+        else:
+            used_fallback = True
+            goal = max(rooms, key=lambda cell: dist[cell])  # Farthest room
+    else:
+        raise ValueError(f"unknown goal_mode: {goal_mode!r}")
+    
+    grid.setflags(write=False)  # Make the grid read-only
+    return Maze(
+        int(seed),
+        grid,
+        start,
+        goal,
+        _path_to(parent, goal),
+        used_fallback
+    )
+
+def maze_from_config(seed: int , config:dict) -> Maze:
+    """Role: build a maze from the parsed `maze:` section of base.yaml."""
+    m = config["maze"]
+    return generate_maze(
+        seed,
+        grid_size=int(m["grid_size"]) ,
+        start=tuple(m["start"]) ,
+        goal_mode=m.get("goal_mode", "random"),
+        min_goal_path_length=int(m.get("min_goal_path_length", 20)),
+        fixed_goal=tuple(m["goal"]) if m.get("goal") is not None else None
+    )
+
+def split_seeds(config:dict , split : str) -> range :
+    """Role: return the inclusive maze-seed range of 'train', 'val' or 'test'."""
+    s = config["splits"][split]
+    return range(int(s["start"]), int(s["end"]) + 1)
