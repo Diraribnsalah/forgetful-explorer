@@ -1,13 +1,4 @@
 # The Forgetful Explorer: Can an AI Escape a Maze It Cannot Fully See?
-
-**Project design document (v2, revised)**
-
-**Terminology used throughout this document**
-
-- **Run seed** (`0`, `1`, `2`): the seed of one training run. It initializes Python `random`, NumPy, PyTorch, the PPO weights and the training-maze sampler.
-- **Maze seed** (integers in the train / validation / test ranges): the seed that generates one maze layout.
-- **Run ID**: `<agent>_v<view>_seed<seed>`, for example `lstm_v5_seed2`. This single convention is used for config files, model files, log folders and summary rows.
-
 ---
 
 ## 1. Goal and Research Question
@@ -70,6 +61,8 @@ A controlled experimental comparison of memory mechanisms under partial observab
 - **Small, fixed maze size** (15 × 15 grid, 7 × 7 logical cells; see Section 2.2). Results may not transfer to larger mazes.
 - **Single training budget** (500,000 timesteps). LSTM agents may need more samples than feedforward agents, so a "no gain" result for LSTM may reflect under-training rather than uselessness of memory.
 - **Shared hyperparameters** are tuned once, not per agent, to keep the comparison controlled. This may favor one architecture.
+- **Fixed start position.** The start is always grid cell `(1, 1)`; only the goal varies between mazes. Results may not transfer to mazes with random starts.
+- **Goal distance constraint.** The goal is drawn only among cells at least 20 grid steps (BFS shortest path) from the start, so very short mazes are not represented.
 
 ---
 
@@ -82,7 +75,9 @@ The project uses a custom grid-based maze environment for studying navigation un
 - **Walls:** obstacles that block movement.
 - **Empty cells:** walkable spaces.
 - **Start position:** the agent's initial location. Fixed at grid cell `(1, 1)` (top-left logical cell).
-- **Goal position:** the exit. Fixed at grid cell `(13, 13)` (bottom-right logical cell).
+- **Goal position:** the exit. **Random per maze seed**: it is drawn among logical cells whose BFS shortest path from the start is at least `min_goal_path_length` (20 grid steps, set in `base.yaml`). The goal differs between maze seeds but is identical every time the same seed is used.
+
+The goal is random, not fixed, on purpose. With a fixed goal (for example the bottom-right corner), an agent could learn a memoryless bias such as "mostly go down and right", which would inflate the basic agent and shrink the memory effect we want to measure.
 
 The agent cannot access the full maze layout during an episode. The maze generator and the environment do have the full layout, which they use to generate valid mazes, validate moves and compute shortest paths.
 
@@ -99,9 +94,13 @@ Mazes are generated with the **Recursive Backtracking** algorithm (Depth-First S
 The generator guarantees that:
 
 - Every maze has exactly one start and exactly one goal.
+- The goal is a logical cell (odd coordinates) different from the start.
+- The BFS shortest path from start to goal is at least `min_goal_path_length` grid steps.
 - Start and goal are connected.
 - At least one valid path exists between them.
-- The layout is reproducible from its seed.
+- The layout **and the goal position** are reproducible from the maze seed.
+
+**Goal selection.** After carving the maze, the generator computes BFS distances from the start to every logical cell, keeps the cells with distance >= `min_goal_path_length`, and picks one using a random generator seeded by the maze seed. If no cell qualifies (only possible if the threshold is raised too high), it falls back to the farthest cell and the test suite flags that seed.
 
 Recursive Backtracking produces **perfect mazes**: all walkable cells are connected and there is exactly one simple path between any two walkable cells. The generator also computes the shortest start-to-goal path (BFS), used as the reference for path efficiency.
 
@@ -144,7 +143,7 @@ The environment records in `info` whether the episode succeeded or timed out. `i
 
 ### 2.6 Environment Reproducibility
 
-The same maze seed and environment settings always produce the same maze. Training, validation and test mazes use **disjoint seed ranges** (Section 5), so we can measure generalization to unseen mazes. Maze size, generation algorithm, movement rules and episode limit are identical in all experiments.
+The same maze seed and environment settings always produce the same maze, including the same goal position. Training, validation and test mazes use **disjoint seed ranges** (Section 5), so we can measure generalization to unseen mazes. Maze size, generation algorithm, movement rules and episode limit are identical in all experiments.
 
 ---
 
@@ -245,7 +244,7 @@ All three agents use exactly the same reward function in all three field-of-view
 
 ### 4.4 Sparse-Reward Risk
 
-The reward is sparse (a large reward only at the goal). If a pilot run (Stage 6) shows that no agent learns within the budget, the first remedies are (a) a larger timestep budget or (b) a higher entropy coefficient. Reward shaping is a last resort, and any change must be applied identically to all agents and documented as a design change.
+The reward is sparse (a large reward only at the goal). If a pilot run (Stage 6) shows that no agent learns within the budget, the first remedies are (a) a larger timestep budget or (b) a higher entropy coefficient. Reward shaping is a last resort, and any change must be applied identically to all agents and documented as a design change. The random goal (Section 2.1) makes the task harder than a fixed goal, so lower absolute success rates are expected; lowering `min_goal_path_length` is also a valid first remedy if the pilot fails.
 
 ---
 
@@ -258,7 +257,7 @@ To test whether agents learn general strategies rather than memorize layouts, th
 | Split | Seed Range | Number of Mazes | Purpose |
 |-------|-----------|-----------------|---------|
 | Train | 0 – 9,999 | 10,000 | Training (`train.py`) |
-| Validation | 10,000 – 10,049 | 50 | Hyperparameter tuning (`base.yaml`) and best-checkpoint selection |
+| Validation | 10,000 – 10,099 | 100 | Hyperparameter tuning (`base.yaml`) and best-checkpoint selection |
 | Test | 20,000 – 20,099 | 100 | Final unbiased evaluation (`evaluate.py`) |
 
 The wide gaps between ranges leave room to expand a split without overlap.
@@ -270,7 +269,7 @@ Each training episode samples a maze seed uniformly from 0 – 9,999. With 10,00
 ### 5.3 Validation Usage
 
 - **Hyperparameter tuning:** shared parameters in `configs/base.yaml` (learning rate, batch size, `n_steps`, total timesteps) are tuned using validation performance only.
-- **Best-checkpoint selection:** during training the model is evaluated on the 50 validation mazes every `eval_freq` timesteps (default 25,000). The checkpoint with the highest validation success rate (ties broken by lower mean steps) is saved as the **best checkpoint**.
+- **Best-checkpoint selection:** during training the model is evaluated on the 100 validation mazes every `eval_freq` timesteps (default 25,000). The checkpoint with the highest validation success rate (ties broken by lower mean steps) is saved as the **best checkpoint**.
 
 For the Stack Agent, the validation environment must use the same `VecFrameStack` wrapper as the training environment. For the LSTM Agent, validation rollouts must track `lstm_states` and `episode_starts` (see 6.4).
 
@@ -290,6 +289,8 @@ For the Stack Agent, the validation environment must use the same `VecFrameStack
 1. Train, validation and test seed sets are disjoint.
 2. The same seed always reproduces the same grid, start and goal.
 3. Every validation and test maze is solvable and has a valid shortest path.
+4. Every maze's goal is a logical cell different from the start, with a shortest path of at least `min_goal_path_length` (or the documented farthest-cell fallback), and the same seed always yields the same goal.
+5. `n_val_mazes` in `base.yaml` equals the size of the validation seed range.
 
 ---
 
@@ -388,7 +389,7 @@ All 27 runs are launched through `train.py` with identical base hyperparameters 
 
 - **Controlled seeding:** the run seed (0, 1 or 2) initializes Python `random`, NumPy, PyTorch, the training-maze sampler and the PPO policy weights.
 - **Training maze sampling:** every episode draws a maze uniformly from the training split (0 – 9,999).
-- **Validation monitoring:** every `eval_freq` timesteps the model is evaluated on the 50 validation mazes with its assigned field of view; the best checkpoint is saved.
+- **Validation monitoring:** every `eval_freq` timesteps the model is evaluated on the 100 validation mazes with its assigned field of view; the best checkpoint is saved.
 - **Logging:** each run writes its own `runs/logs/<run_id>/training_log.csv`. Per-run files (instead of one shared CSV) allow several runs to execute **in parallel** without write conflicts. `analyze.py` merges them.
 
 ### 7.4 Evaluation and Aggregation Protocol
@@ -488,14 +489,14 @@ Each stage builds on the previous one. All runs are driven by YAML configs (`--c
 
 1. Create a Python virtual environment and install pinned packages from `requirements.txt` (`gymnasium`, `stable-baselines3`, `sb3-contrib`, `torch`, `numpy`, `pandas`, `matplotlib`, `pytest`, `pyyaml`).
 2. Configure `.gitignore` to exclude `runs/` and caches, while keeping `configs/`, `results/` and `figures/` tracked.
-3. Define shared hyperparameters, maze dimensions (15 × 15), step limit (300), reward rules, `eval_freq` and the disjoint seed splits in `configs/base.yaml`.
+3. Define shared hyperparameters, maze dimensions (15 × 15), step limit (300), reward rules, goal settings (`goal_mode`, `min_goal_path_length`), `eval_freq` and the disjoint seed splits in `configs/base.yaml`. The config loader validates them: `view` in {3, 5, 7}, disjoint split ranges, `n_val_mazes` equal to the validation range size, positive `max_steps`, and start on odd coordinates.
 4. Generate the 27 experiment files `configs/exp_<agent>_v<view>_seed<seed>.yaml` with `scripts/make_configs.py`. Each overrides only `agent` (`basic`, `stack`, `lstm`), `view` (3, 5, 7) and `seed` (0, 1, 2).
 
 **Stage 2: Maze generator (`src/env/maze.py`)**
 
 1. Implement seed-based Recursive Backtracking generation (7 × 7 logical maze on a 15 × 15 grid), decoupled from agent and RL logic.
-2. Add solvability verification and BFS shortest-path computation.
-3. Verify with `tests/test_maze.py`: identical seeds give identical layouts, all mazes are solvable, and train/validation/test seed sets have zero overlap.
+2. Add solvability verification, BFS shortest-path computation and seed-derived goal selection (random logical cell at least `min_goal_path_length` grid steps from the start; fallback: the farthest cell).
+3. Verify with `tests/test_maze.py`: identical seeds give identical layouts and goals, all mazes are solvable, goals satisfy the minimum distance, and train/validation/test seed sets have zero overlap.
 
 **Stage 3: Partially observable environment (`src/env/maze_env.py`)**
 
@@ -522,7 +523,7 @@ Implement `build_agent(name, env)` for all three architectures from `configs/bas
 
 1. Run `pytest tests/`; all checks must pass.
 2. Run `scripts/smoke_test.sh`: a short end-to-end `train.py` + `evaluate.py` run confirming config loading, checkpoint saving and CSV writing.
-3. **Time estimate:** time a 20,000-step run for each agent type and extrapolate to 500,000 steps × 27 runs. Decide how many parallel workers to use in `run_grid.sh`.
+3. **Time estimate:** time a 20,000-step run for each agent type and extrapolate to 500,000 steps × 27 runs. Include validation time (20 quizzes of 100 mazes per run); if it is too slow, raise `eval_freq` to 50,000. Decide how many parallel workers to use in `run_grid.sh`.
 4. **Pilot (`scripts/pilot.sh`):** train all three agents at 5 × 5 with seed 0 and check that validation success rises above the random baseline. If nothing learns, apply the remedies in Section 4.4 **before** launching the grid.
 
 **Stage 7: 27-run training grid (`src/train.py`, `scripts/run_grid.sh`)**
@@ -589,13 +590,13 @@ Each run logs periodic records to verify learning stability and sample efficienc
 | `episode_reward` | float | Rolling mean episodic return | Trends upward and stabilizes; shows whether lstm learns slower at first before overtaking others |
 | `policy_loss` | float | PPO clipped surrogate loss | Small and bounded, no persistent divergence |
 | `value_loss` | float | Critic MSE loss | Decreases as return predictions improve; spikes indicate reward instability |
-| `val_success_rate` | float | Success rate on the 50 validation mazes (logged every `eval_freq`) | Rises over training; used for best-checkpoint selection |
+| `val_success_rate` | float | Success rate on the 100 validation mazes (logged every `eval_freq`) | Rises over training; used for best-checkpoint selection |
 
 `agent`, `view` and `seed` are encoded in the folder name and added as columns when `analyze.py` merges the files.
 
 ### 9.3 Statistical Aggregation and Generated Figures (`src/analyze.py`)
 
-`analyze.py` groups the 27 rows into 9 (agent, view) configurations and computes mean and standard deviation across seeds 0, 1, 2 for `success_rate`, `steps_to_goal`, `path_efficiency`, `revisit_rate` and `unique_cells_visited`, together with per-seed values and bootstrap confidence intervals. It exports:
+`analyze.py` groups the 27 rows into 9 (agent, view) configurations and computes mean and standard deviation across seeds 0, 1, 2 for `success_rate`, `steps_to_goal`, `path_efficiency`, `revisit_rate` and `unique_cells_visited`, together with per-seed values and bootstrap confidence intervals. It also reports `success_rate` by shortest-path-length bucket (short, medium, long: terciles of `shortest_path_length` over the test mazes) to show where memory helps most. It exports:
 
 | Output File | Data Source | Visualization | Question Answered |
 |-------------|-------------|---------------|-------------------|
@@ -643,6 +644,7 @@ If results deviate sharply from the hypotheses, check these implementation issue
 | No agent beats the random baseline | Sparse-reward problem: see Section 4.4 and the pilot in Stage 6 |
 | `path_efficiency` > 1.0 | Bug in shortest-path calculation (`maze.py`) or step counting (`maze_env.py`); note the shortest path must be in **grid steps**, consistent with the 2-step logical stride |
 | Wall-follower fails some mazes | Bug in maze generation (not perfect/connected) or in the wall-follower |
+| `basic` is surprisingly strong at all views | Goal not random (`goal_mode` still `fixed`), or goal too close to the start (check `min_goal_path_length`) |
 
 ---
 
@@ -655,7 +657,7 @@ If results deviate sharply from the hypotheses, check these implementation issue
 | 3 | Tree said "10 parts" but listed 9 | Corrected to 9 |
 | 4 | Frame-stack zero padding collided with `0 = empty cell` | Encoding changed: 0 reserved for padding, 1 empty, 2 wall, 3 goal, 4 agent |
 | 5 | Agent cell value carried no information | Documented as debugging-only |
-| 6 | Maze geometry unclear for 15 × 15 | Stated: 7 × 7 logical maze, 2-step stride, max optimal path ≤ 96 grid steps, fixed start/goal |
+| 6 | Maze geometry unclear for 15 × 15 | Stated: 7 × 7 logical maze, 2-step stride, max optimal path ≤ 96 grid steps, fixed start (goal made random in v2.1, see below) |
 | 7 | Hypotheses H1–H4 differed between Section 1.5 and 9.4 | One list H1–H5 used in both sections |
 | 8 | Hypothesis H3 (revisits) could not be tested with the metrics | Added `revisit_rate` and `unique_cells_visited` |
 | 9 | Unclear whether evaluation used best or final checkpoint | Best-validation checkpoint is used; final saved separately |
@@ -665,3 +667,16 @@ If results deviate sharply from the hypotheses, check these implementation issue
 | 13 | Time-out handled as termination | Time-out is truncation (`truncated=True`) |
 | 14 | `n_steps` unspecified | Default 2048, tunable on validation |
 | 15 | No sparse-reward plan | Section 4.4 |
+
+---
+
+## Appendix: Revision Notes (v2 → v2.1)
+
+| # | Change | Reason |
+|---|--------|--------|
+| 16 | Goal is random per maze seed (start stays fixed at `(1, 1)`) | A fixed goal lets agents learn a memoryless "go down-right" bias that hides the memory effect |
+| 17 | Added `min_goal_path_length` (20 grid steps) and a farthest-cell fallback | Prevents trivial mazes where the goal is next to the start |
+| 18 | Goal is derived from the maze seed | All 27 models still see identical test mazes and goals |
+| 19 | Validation set raised from 50 to 100 mazes (seeds 10,000 to 10,099) | Less noisy best-checkpoint selection |
+| 20 | Config loader checks `n_val_mazes` against the validation range | Count and range must stay consistent |
+| 21 | Results also reported by shortest-path-length bucket; new tests for goal validity; new sanity-check row | Shows where memory pays off and catches goal bugs |

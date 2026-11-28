@@ -1,0 +1,92 @@
+# configs/base.yaml
+# Shared settings for ALL 27 experiments.
+# Experiment files (exp_<agent>_v<view>_seed<seed>.yaml) override ONLY:
+#   agent, view, seed
+
+# ---------------------------------------------------------------- Maze
+maze:
+  grid_size: 15            # 15 x 15 grid (7 x 7 logical cells, 2-step stride)
+  logical_size: 7          # (grid_size - 1) / 2
+  start: [1, 1]            # (row, col) fixed start, top-left logical cell
+  goal_mode: random        # "random": goal differs per maze seed
+  min_goal_path_length: 20 # minimum BFS shortest path (in GRID steps) from start to goal;
+                           # goal is drawn only among logical cells (odd coords) meeting this.
+                           # Max possible optimal path is 96 grid steps. Tune in the pilot.
+  goal_from_maze_seed: true  # goal is derived deterministically from the maze seed,
+                             # so every model sees identical test mazes and goals
+  max_steps: 300           # episode cap -> truncation
+
+# ---------------------------------------------------------------- Rewards
+rewards:
+  goal: 100.0              # once per episode, on reaching the goal
+  step: -0.01              # every action
+  wall: -0.1               # additional penalty when bumping into a wall
+  timeout: -10.0           # when truncated at max_steps without the goal
+  revisit: 0.0             # no revisit penalty (memory must come from the agent)
+
+# ---------------------------------------------------------------- Observation
+observation:
+  allowed_views: [3, 5, 7] # view size is set per experiment file
+  encoding:
+    padding: 0             # reserved: frame-stack padding / no information
+    empty: 1
+    wall: 2                # also used for out-of-maze cells inside the window
+    goal: 3
+    agent: 4               # always the center cell
+
+# ---------------------------------------------------------------- Seed splits
+# Maze seeds (NOT run seeds). Ranges are inclusive and must stay disjoint.
+splits:
+  train:
+    start: 0
+    end: 9999              # 10,000 mazes
+  val:
+    start: 10000
+    end: 10099             # 100 mazes
+  test:
+    start: 20000
+    end: 20099             # 100 mazes
+
+# ---------------------------------------------------------------- Training
+training:
+  total_timesteps: 500000
+  eval_freq: 25000         # validate on val mazes every N timesteps
+  n_val_mazes: 100         # must equal the size of splits.val (10000-10099)
+  log_interval: 10         # episodes between rolling-reward log records
+  save_best: true          # best-val checkpoint -> runs/models/<run_id>.zip
+  save_final: true         # last model -> runs/models/<run_id>_final.zip
+
+# ---------------------------------------------------------------- PPO (shared by all agents)
+ppo:
+  learning_rate: 0.0003
+  n_steps: 2048            # rollout length; tunable on validation mazes only
+  batch_size: 64
+  n_epochs: 10
+  gamma: 0.99
+  gae_lambda: 0.95
+  clip_range: 0.2
+  ent_coef: 0.01
+  device: cpu              # tiny networks: CPU is fine and parallelizes well
+
+# ---------------------------------------------------------------- Networks
+network:
+  net_arch: [64, 64]       # MLP layers shared by all agents
+  stack:
+    n_stack: 4             # frames for the Stack Agent (VecFrameStack)
+  lstm:
+    lstm_hidden_size: 64   # LSTM Agent only
+    n_lstm_layers: 1
+
+# ---------------------------------------------------------------- Evaluation
+evaluation:
+  deterministic: true
+  episodes_per_maze: 1     # 100 test mazes -> 100 episodes per model
+  use_checkpoint: best     # "best" (validation) or "final"; reported results use best
+
+# ---------------------------------------------------------------- Paths
+paths:
+  models_dir: runs/models
+  logs_dir: runs/logs          # runs/logs/<run_id>/training_log.csv
+  summary_csv: results/summary.csv
+  episodes_csv: results/episodes.csv
+  figures_dir: figures
