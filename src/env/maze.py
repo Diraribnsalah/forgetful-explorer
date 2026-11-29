@@ -182,3 +182,37 @@ def split_seeds(config:dict , split : str) -> range :
     """Role: return the inclusive maze-seed range of 'train', 'val' or 'test'."""
     s = config["splits"][split]
     return range(int(s["start"]), int(s["end"]) + 1)
+
+def is_perfect(maze : Maze) -> bool:
+    """Role: test helper. True if the floor is one connected tree (no loops, no islands).
+ 
+    Also implies the maze is solvable, since every floor cell (the goal included)
+    is reachable from the start. Tree check: number of floor links = floor cells - 1.
+    """
+    floor = maze.grid == FLOOR
+    dist , _ = _bfs(maze.grid, maze.start)
+    links = (floor[:-1] & floor[1:]).sum() + (floor[:, :-1] & floor[:, 1:]).sum()
+    return bool((dist[floor]>=0).all() and links == floor.sum() - 1)
+
+def render(maze : Maze , show_path: bool = False) -> str:
+     """Role: debugging view as text. # wall, space floor, S start, G goal, . path."""
+     marks = {cell : "." for cell in (maze.shortest_path if show_path else ())}
+     marks.update({maze.start: "S", maze.goal: "G"})
+     n = maze.grid_size
+     return "\n".join(
+         "".join(marks.get((r, c), "#" if maze.grid[r, c] == WALL else " ") for c in range(n))
+         for r in range(n)
+     )
+
+if __name__ == "__main__":
+    for s in (0, 1, 2):
+        mz = generate_maze(s)
+        print(f"seed={s} goal={mz.goal} path={mz.shortest_path_length} perfect={is_perfect(mz)}")
+        print(render(mz, show_path=True), end="\n\n")
+    
+    for name, seeds in (("train", range(0, 10000)), ("val", range(10000, 10100)),
+                    ("test", range(20000, 20100))):
+        mazes = [generate_maze(s) for s in seeds]
+        lens = np.array([m.shortest_path_length for m in mazes])
+        print(f"{name:5s} n={len(lens):5d} min={lens.min()} mean={lens.mean():.1f} "
+            f"max={lens.max()} fallbacks={sum(m.used_fallback for m in mazes)}")
