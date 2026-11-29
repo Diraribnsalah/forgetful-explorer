@@ -53,7 +53,7 @@ def check_geometry(grid_size : int , start : Cell) -> None:
     """
     if grid_size < 5 or grid_size % 2 == 0:
         raise ValueError(f"grid_size must be odd and >= 5, got {grid_size}")
-    if any(c % 2 == 0 or not (1 <= c < grid_size - 2) for c in start):
+    if any(c % 2 == 0 or not (1 <= c <= grid_size - 2) for c in start):
         raise ValueError(f"start {start} must be a room (odd coordinates, inside the grid)")
 
 def _carve(grid_size : int , start : Cell , rng: np.random.Generator) -> np.ndarray:
@@ -71,7 +71,7 @@ def _carve(grid_size : int , start : Cell , rng: np.random.Generator) -> np.ndar
         r,c = stack[-1]
         options = [(dr , dc) for dr , dc in DIRS
                    if (r + 2*dr , c + 2*dc) not in visited 
-                   and (1 <= r + 2*dr < last and 1 <= c + 2*dc < last)]
+                   and (1 <= r + 2*dr <= last and 1 <= c + 2*dc <= last)]
         if not options:
             stack.pop() # Dead end, backtrack
             continue
