@@ -70,8 +70,8 @@ def _carve(grid_size : int , start : Cell , rng: np.random.Generator) -> np.ndar
     while stack:
         r,c = stack[-1]
         options = [(dr , dc) for dr , dc in DIRS
-                   if (r + 2*dr , c + 2*dc) not in visited 
-                   and (1 <= r + 2*dr <= last and 1 <= c + 2*dc <= last)]
+                   if (r + 2*dr , c + 2*dc) not in visited # prevent loops
+                   and (1 <= r + 2*dr <= last and 1 <= c + 2*dc <= last)] # prevent out-of-bounds
         if not options:
             stack.pop() # Dead end, backtrack
             continue
@@ -147,12 +147,12 @@ def generate_maze(
             for c in range(1, grid_size - 1, 2)
             if (r,c) != start
         ]
-        candiates = [cell for cell in rooms if dist[cell] >= min_goal_path_length]
+        candiates = [room for room in rooms if dist[room] >= min_goal_path_length]
         if candiates:
             goal = candiates[int(rng.integers(len(candiates)))]
         else:
             used_fallback = True
-            goal = max(rooms, key=lambda cell: dist[cell])  # Farthest room
+            goal = max(rooms, key=lambda room: dist[room])  # Farthest room
     else:
         raise ValueError(f"unknown goal_mode: {goal_mode!r}")
     
@@ -168,14 +168,14 @@ def generate_maze(
 
 def maze_from_config(seed: int , config:dict) -> Maze:
     """Role: build a maze from the parsed `maze:` section of base.yaml."""
-    m = config["maze"]
+    maze = config["maze"]
     return generate_maze(
         seed,
-        grid_size=int(m["grid_size"]) ,
-        start=tuple(m["start"]) ,
-        goal_mode=m.get("goal_mode", "random"),
-        min_goal_path_length=int(m.get("min_goal_path_length", 20)),
-        fixed_goal=tuple(m["goal"]) if m.get("goal") is not None else None
+        grid_size=int(maze["grid_size"]) ,
+        start=tuple(maze["start"]) ,
+        goal_mode=maze.get("goal_mode", "random"),
+        min_goal_path_length=int(maze.get("min_goal_path_length", 20)),
+        fixed_goal=tuple(maze["goal"]) if maze.get("goal") is not None else None
     )
 
 def split_seeds(config:dict , split : str) -> range :

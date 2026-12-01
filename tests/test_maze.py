@@ -13,10 +13,7 @@ import numpy as np
 import pytest
 import yaml
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-from src.env.maze import FLOOR, WALL, generate_maze, is_perfect, maze_from_config, split_seeds  # noqa: E402
+from src.env.maze import FLOOR, WALL, generate_maze, is_perfect, maze_from_config, split_seeds 
 
 SPLITS = ("train", "val", "test")
 
@@ -24,21 +21,20 @@ SPLITS = ("train", "val", "test")
 @pytest.fixture(scope="module")
 def cfg():
     """The parsed configs/base.yaml."""
-    with open(ROOT / "configs" / "base.yaml", encoding="utf-8") as f:
+    with open("configs/base.yaml", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
 @pytest.fixture(scope="module")
 def all_mazes(cfg):
     """Every maze of every split, generated once and shared by all tests."""
-    return {name: [maze_from_config(s, cfg) for s in split_seeds(cfg, name)] for name in SPLITS}
+    return {name: [maze_from_config(seed, cfg) for seed in split_seeds(cfg, name)] for name in SPLITS}
 
 
 @pytest.fixture(params=SPLITS)
 def split_mazes(request, all_mazes):
     """Runs a test once per split (train, val, test)."""
     return all_mazes[request.param]
-
 
 # ---------------------------------------------------------------- reproducibility
 def test_same_seed_same_maze_and_independent_of_global_rng():
@@ -49,8 +45,7 @@ def test_same_seed_same_maze_and_independent_of_global_rng():
     b = generate_maze(42)
     assert np.array_equal(a.grid, b.grid)
     assert (a.start, a.goal, a.shortest_path) == (b.start, b.goal, b.shortest_path)
-    assert len({generate_maze(s).grid.tobytes() for s in range(100)}) > 95
-
+    assert len({generate_maze(seed).grid.tobytes() for seed in range(100)}) > 95
 
 # --------------------------------------------------------------------- structure
 def test_mazes_are_perfect_with_wall_border(split_mazes):
@@ -61,7 +56,6 @@ def test_mazes_are_perfect_with_wall_border(split_mazes):
         assert set(np.unique(g)) <= {FLOOR, WALL}, f"seed {m.seed}"
         assert (g[[0, -1]] == WALL).all() and (g[:, [0, -1]] == WALL).all(), f"seed {m.seed}"
         assert (g[1:-1:2, 1:-1:2] == FLOOR).all(), f"seed {m.seed}: some rooms were never carved"
-
 
 # --------------------------------------------------------------- start and goal
 def test_start_and_goal_rules(cfg, split_mazes):
