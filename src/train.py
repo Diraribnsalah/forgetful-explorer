@@ -1,4 +1,4 @@
-"""Train ONE agent of The Forgetful Explorer (design Stage 7).
+"""Train ONE agent of The Forgetful Explorer 
 
 Usage (from the repo root):
     python src/train.py --config configs/exp_<agent>_v<view>_seed<seed>.yaml
@@ -8,7 +8,7 @@ What it does:
        and merges the experiment file on top (it overrides only agent/view/seed).
 2. Seeds Python `random`, NumPy, PyTorch, the training-maze sampler and the
        PPO policy weights with the run seed.
-3. Trains on mazes sampled uniformly from the TRAIN split (4 parallel envs).
+3. Trains on mazes sampled uniformly from the TRAIN split (16 parallel envs).
 4. Every `eval_freq` timesteps evaluates on the 100 VALIDATION mazes
        (10000-10099, fixed order, policy mode per evaluation.deterministic, same wrapping as training:
        VecFrameStack for "stack", lstm_states/episode_starts for "lstm").

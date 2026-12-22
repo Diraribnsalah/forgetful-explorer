@@ -139,7 +139,7 @@ The maximum episode length is **300 steps**. The environment exposes `reset()` (
 - **Successful termination:** the agent reaches the goal (`terminated=True`).
 - **Time-limit truncation:** 300 steps pass without reaching the goal (`truncated=True`, following Gymnasium semantics so that PPO value bootstrapping treats a time-out correctly).
 
-The environment records in `info` whether the episode succeeded or timed out. `info` also records the visit count of each cell, which is used for exploration metrics (Section 9.1). `info` is **never** part of the observation.
+The environment records in `info` whether the episode succeeded or timed out. `info` also records the number of unique cells visited; `evaluate.py` obtains per-cell visit counts by replaying the episode's actions, for exploration metrics (Section 9.1). `info` is **never** part of the observation.
 
 ### 2.6 Environment Reproducibility
 
@@ -182,7 +182,7 @@ Design notes:
 - **Why 0 is reserved.** `VecFrameStack` zero-pads the missing frames at the start of an episode. If `0` also meant "empty cell", the Stack Agent could not distinguish padding from real empty cells. Reserving `0` removes this ambiguity.
 - **Out-of-maze cells** that fall inside the window are encoded as walls (value 2), but only when they enter the field of view.
 - **The agent cell (4)** is always at the center, so it carries no information. It is kept for readability and debugging only.
-- Values are passed to the networks as float32 (optionally scaled by 1/4). The encoding is identical for all three agents.
+- Before reaching the networks, observations are one-hot encoded into 4 channels (empty, wall, goal, agent); padding is all zeros. The encoding is identical for all three agents.
 
 The observation contains only information inside the current field of view. It never contains the full maze, a visited-cells map, the agent's coordinates or the goal's coordinates.
 
@@ -306,21 +306,21 @@ All agents use Proximal Policy Optimization (PPO), the same 11 × 11 environment
 
 | Agent | Algorithm | Policy Class | Wrapper | Flattened Input Dim (3×3 / 5×5 / 7×7) | Memory Mechanism |
 |-------|-----------|--------------|---------|---------------------------------------|------------------|
-| Basic | PPO | `MlpPolicy` | None | 9 / 25 / 49 | None (current observation only) |
-| Stack | PPO | `MlpPolicy` | `VecFrameStack(n_stack=4)` | 36 / 100 / 196 | Sliding window of the last 4 frames |
-| LSTM | RecurrentPPO | `MlpLstmPolicy` | None | 9 / 25 / 49 | Learned recurrent hidden state (separate actor and critic LSTMs) |
+| Basic | PPO | `MlpPolicy` | None | 36 / 100 / 196 | None (current observation only) |
+| Stack | PPO | `MlpPolicy` | `VecFrameStack(n_stack=4)` | 144 / 400 / 784 | Sliding window of the last 4 frames |
+| LSTM | RecurrentPPO | `MlpLstmPolicy` | None | 36 / 100 / 196 | Learned recurrent hidden state (separate actor and critic LSTMs) |
 
 ### 6.2 Basic Agent (PPO)
 
-The memoryless baseline: standard PPO with `MlpPolicy`, input is the flattened current V × V observation. It establishes the performance achievable without temporal memory.
+The memoryless baseline: standard PPO with `MlpPolicy`, input is the flattened, one-hot encoded current V × V observation. It establishes the performance achievable without temporal memory.
 
 ### 6.3 Stack Agent (PPO + Frame Stacking)
 
-Standard PPO with `MlpPolicy`, wrapped with `VecFrameStack(n_stack=4)`. The 4 most recent observations are concatenated and flattened to length 36 / 100 / 196. At the start of an episode, missing frames are zero-padded; because `0` is reserved for padding (Section 3.3), the agent can tell padding from real cells. Information older than 4 steps is discarded. This tests whether short-term context (for example, knowing where it just came from) is enough.
+Standard PPO with `MlpPolicy`, wrapped with `VecFrameStack(n_stack=4)`. The 4 most recent observations are concatenated and, after one-hot encoding, flattened to length 144 / 400 / 784. At the start of an episode, missing frames are zero-padded; because `0` is reserved for padding (Section 3.3), the agent can tell padding from real cells. Information older than 4 steps is discarded. This tests whether short-term context (for example, knowing where it just came from) is enough.
 
 ### 6.4 LSTM Agent (Recurrent PPO)
 
-`RecurrentPPO` with `MlpLstmPolicy`. The input is the flattened current observation plus the previous LSTM hidden and cell states. The hidden state persists within an episode and resets at episode boundaries. This tests whether learned long-term memory yields more systematic exploration, fewer revisits and higher success.
+`RecurrentPPO` with `MlpLstmPolicy`. The input is the flattened, one-hot encoded current observation plus the previous LSTM hidden and cell states. The hidden state persists within an episode and resets at episode boundaries. This tests whether learned long-term memory yields more systematic exploration, fewer revisits and higher success.
 
 **LSTM configuration.** The policy is built with `shared_lstm=False` and `enable_critic_lstm=True`, so the actor and the critic each have their own LSTM. With a shared LSTM, critic value updates overwrote the spatial memory the actor relied on and caused a 0.00-success policy collapse in the pilot (Section 8.4).
 
@@ -446,13 +446,14 @@ forgetful-explorer/
 │   ├── evaluate.py            # Tests ONE trained agent on the 100 test mazes
 │   │                          # Writes ONE row to results/summary.csv (replace if exists)
 │   │                          # Writes per-maze rows to results/episodes.csv
-│   └── analyze.py             # PLANNED (runs after all evaluations): merges logs, reads
+│   └── analyze.py             # Runs after all evaluations: merges logs, reads
 │                              # summary/episodes, makes plots and statistics
 │
 ├── scripts/
 │   ├── make_configs.py        # Generates the 27 exp_*.yaml files from a template
 │   ├── smoke_test.sh          # ~1-minute train + evaluate check
 │   ├── pilot.sh               # Pilot: one view (5x5), seed 0, all 3 agents, short budget
+│   ├── run_baselines.py       # Evaluates the two baselines on the test mazes
 │   └── run_grid.sh            # Runs all 27 experiments (supports N parallel workers)
 │
 ├── tests/
@@ -475,9 +476,11 @@ forgetful-explorer/
 │
 ├── results/
 │   ├── summary.csv            # ONE row per experiment (27 rows)
-│   └── episodes.csv           # ONE row per (experiment, test maze): 2,700 rows
+│   ├── episodes.csv           # ONE row per (experiment, test maze): 2,700 rows
+│   ├── baselines.csv          # Random agent and wall-follower results on the test mazes
+│   └── visits/<run_id>.npz    # Per-cell visit counts from evaluation
 │
-├── figures/                   # Generated by analyze.py after evaluation (planned)
+├── figures/                   # Generated by analyze.py after evaluation
 │   ├── agent_comparison.png
 │   ├── view_size_effect.png
 │   ├── heatmap_lstm.png
@@ -514,13 +517,13 @@ Each stage builds on the previous one. All runs are driven by YAML configs (`--c
 
 1. Implement the Gymnasium environment with `reset()` and `step(action)` and configurable view size (3, 5 or 7).
 2. Enforce movement rules, the observation encoding of Section 3.3, boundary-wall padding inside the view window, the Section 4 rewards, and termination (goal) / truncation (300 steps).
-3. Record per-cell visit counts in `info` for exploration metrics.
+3. Record the number of unique cells visited in `info`; per-cell visit counts are obtained by `evaluate.py` by replaying actions.
 4. Verify with `tests/test_env.py`: observation shapes match the view size, encoding values are in `{1,2,3,4}` (never 0), wall collisions behave correctly, and **two different mazes that look identical locally produce identical observations** (no information leakage).
 
 **Stage 4: Reference baselines (`src/baselines.py`)**
 
 1. Implement a **random agent** and a **hand-coded wall-follower** (left- or right-hand rule).
-2. Run both on the validation mazes. The random agent gives a floor; the wall-follower gives a practical ceiling (a wall-follower solves any perfect maze), and shows whether 300 steps is sufficient.
+2. Run both on the 100 test mazes with `scripts/run_baselines.py`, so they compare directly with the learned agents (results in `results/baselines.csv`). The random agent gives a floor; the wall-follower gives a practical ceiling (a wall-follower solves any perfect maze), and shows whether 300 steps is sufficient.
 3. Report these as reference rows in the final tables.
 
 **Stage 5: Agent factory (`src/agents.py`)**
@@ -553,9 +556,9 @@ All three agents train on `N_ENVS = 16` parallel environments (Section 6.5).
 3. If a row with the same (agent, view, seed) exists, it is replaced in place, so re-evaluating never creates duplicates.
 4. Run evaluations sequentially.
 
-**Stage 9: Aggregation and figures (`src/analyze.py`, planned: runs after evaluation)**
+**Stage 9: Aggregation and figures (`src/analyze.py`: runs after evaluation)**
 
-This stage is deferred until `results/summary.csv`, `results/episodes.csv` and all 27 training logs exist.
+This stage runs once `results/summary.csv`, `results/episodes.csv` and all 27 training logs exist.
 
 1. Merge all per-run training logs and read `results/summary.csv` and `results/episodes.csv`.
 2. Compute mean ± std across seeds 0, 1, 2 for each (agent, view) pair, plus per-seed values and bootstrap 95% confidence intervals over test mazes.
@@ -567,14 +570,23 @@ This stage is deferred until `results/summary.csv`, `results/episodes.csv` and a
 | Phase | Command or Artifact | Pass Condition |
 |-------|--------------------|----------------|
 | Core environment (Stages 2–3) | `pytest tests/` | All 28 tests pass, 0 failures |
-| Baselines (Stage 4) | wall-follower on validation mazes | Success rate ≈ 100%; random agent clearly lower |
+| Baselines (Stage 4) | wall-follower on test mazes | Success rate ≈ 100%; random agent clearly lower |
 | Dry run (Stage 6) | `bash scripts/smoke_test.sh` | 2,048-step end-to-end run completes in about 1–2 minutes, saves a test `.zip`, writes clean CSV rows |
 | Pilot (Stage 6) | `scripts/pilot.sh` | Validation success rises above the random baseline for at least one agent |
 | Full grid (Stage 7) | `runs/models/`, `runs/logs/` | Exactly 27 best checkpoints (seeds 0, 1, 2 across 3 agents and 3 views), 27 `_final` checkpoints and 27 valid log files |
 | Evaluation (Stage 8) | `results/summary.csv`, `results/episodes.csv` | Exactly 27 unique summary rows (no duplicate `(agent, view, seed)`, no missing values except documented `NaN`s) and 2,700 episode rows |
-| Analysis (Stage 9, planned) | `figures/` | Run only after Stage 8 (all 27 logs and both CSVs exist); all four figures generated without errors |
+| Analysis (Stage 9) | `figures/` | Run only after Stage 8 (all 27 logs and both CSVs exist); all four figures generated without errors |
 
+### 8.4 Pilot Changes
 
+The pilot on the original 15 × 15 maze showed that the reward was too sparse for stable on-policy PPO within 500,000 steps, and the recurrent agent with a shared actor–critic LSTM collapsed to 0.00 success. These changes were applied identically to all agents, except the LSTM setting, which only concerns the recurrent agent:
+
+| Change | Value used |
+|--------|------------|
+| Maze size | 15 × 15 reduced to 11 × 11, with `min_goal_path_length: 6` |
+| Reward scale | All rewards multiplied by 0.1 (ratios unchanged) |
+| Parallel training | 16 environments, `n_steps = 128` per environment |
+| Recurrent policy | Separate actor and critic LSTMs |
 
 ---
 
@@ -592,12 +604,12 @@ This stage is deferred until `results/summary.csv`, `results/episodes.csv` and a
 | `success_rate` | float (0–1) | solved episodes / 100 test episodes, within 300 steps | Primary metric; higher is better |
 | `steps_to_goal` | float | Mean steps to reach the goal across solved episodes (`NaN` if none solved) | Navigation speed without timeout distortion; lower is better |
 | `path_efficiency` | float (0–1) | Mean of `shortest_path_length / steps_taken` across solved episodes (`NaN` if none solved) | 1.0 is optimal; lower means wandering or backtracking |
-| `revisit_rate` | float (0–1) | Mean over **all** test episodes of (steps landing on an already-visited cell) / (total steps) | Exploration behavior; lower means less redundant movement (tests H3) |
+| `revisit_rate` | float (0–1) | Mean over **all** test episodes of (steps landing on an already-visited cell) / (total steps); wall bumps count as steps but not as revisits | Exploration behavior; lower means less redundant movement (tests H3) |
 | `unique_cells_visited` | float | Mean number of distinct cells visited per episode, over all episodes | Exploration coverage |
 
 **Reporting convention:** `steps_to_goal` and `path_efficiency` are conditioned on solved episodes, so they must always be read together with `success_rate`. An agent that solves 5% of mazes quickly does not outperform one that solves 85% with moderate backtracking.
 
-`results/episodes.csv` has one row per (run, maze) with `agent, view, seed, maze_seed, solved, steps, shortest_path_length, revisit_rate, unique_cells`, which supports confidence intervals and significance tests.
+`results/episodes.csv` has one row per (run, maze) with `agent, view, seed, maze_seed, solved, steps, shortest_path_length, revisit_rate, unique_cells, wall_hits`, which supports confidence intervals and significance tests. Per-cell visit counts are saved in `results/visits/<run_id>.npz`.
 
 ### 9.2 Training Diagnostics (`runs/logs/<run_id>/training_log.csv`)
 
@@ -615,12 +627,12 @@ Each run logs periodic records to verify learning stability and sample efficienc
 
 ### 9.3 Statistical Aggregation and Generated Figures (`src/analyze.py`)
 
-(Planned: `analyze.py` runs only after Stage 8 has produced `results/summary.csv`, `results/episodes.csv` and all 27 training logs.) `analyze.py` groups the 27 rows into 9 (agent, view) configurations and computes mean and standard deviation across seeds 0, 1, 2 for `success_rate`, `steps_to_goal`, `path_efficiency`, `revisit_rate` and `unique_cells_visited`, together with per-seed values and bootstrap confidence intervals. It also reports `success_rate` by shortest-path-length bucket (short, medium, long: terciles of `shortest_path_length` over the test mazes) to show where memory helps most. It exports:
+`analyze.py` runs after Stage 8 has produced `results/summary.csv`, `results/episodes.csv` and all 27 training logs. `analyze.py` groups the 27 rows into 9 (agent, view) configurations and computes mean and standard deviation across seeds 0, 1, 2 for `success_rate`, `steps_to_goal`, `path_efficiency`, `revisit_rate` and `unique_cells_visited`, together with per-seed values and bootstrap confidence intervals. It also reports `success_rate` by shortest-path-length bucket (short, medium, long: terciles of `shortest_path_length` over the test mazes) to show where memory helps most. It exports:
 
 | Output File | Data Source | Visualization | Question Answered |
 |-------------|-------------|---------------|-------------------|
 | `figures/agent_comparison.png` | `results/summary.csv` | Grouped bar chart (mean ± std across seeds, per-seed points overlaid) comparing basic, stack, lstm | Which memory mechanism generalizes best to unseen mazes? |
-| `figures/view_size_effect.png` | `results/summary.csv` | Line plot with error bars of `success_rate` and `path_efficiency` across view = 3, 5, 7 for each agent | How much does a wider view help, and where does memory matter most? |
+| `figures/view_size_effect.png` | `results/summary.csv` | Line plot with error bars of `success_rate` and `steps_to_goal` across view = 3, 5, 7 for each agent | How much does a wider view help, and where does memory matter most? |
 | `figures/heatmap_lstm.png` | Evaluated lstm rollouts on a representative unseen test maze | 2D visitation-frequency heatmap over the 11 × 11 layout (with the basic agent on the same maze for contrast) | Does the lstm agent explore systematically and back out of dead ends cleanly, or get trapped in loops? |
 | `figures/learning_curves.png` | per-run training logs | `episode_reward` and `val_success_rate` vs. timestep, mean ± std across seeds | Sample efficiency and training stability |
 

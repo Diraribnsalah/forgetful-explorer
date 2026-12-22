@@ -168,7 +168,7 @@ def build_agent(
             **common,
         )
 
-    # lstm: same MLP sizes, plus a single shared LSTM layer.
+    #lstm: same MLP sizes, separate actor and critic LSTMs.
     return RecurrentPPO(
         "MlpLstmPolicy",
         vec_env,

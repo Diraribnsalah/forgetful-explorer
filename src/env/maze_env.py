@@ -49,10 +49,10 @@ class MazeEnv(gym.Env):
 
         # Rewards
         rew_cfg = config.get("rewards", {})
-        self.reward_goal = float(rew_cfg.get("goal", 100.0))
-        self.reward_step = float(rew_cfg.get("step", -0.01))
-        self.reward_wall = float(rew_cfg.get("wall", -0.1))
-        self.reward_timeout = float(rew_cfg.get("timeout", -10.0))
+        self.reward_goal = float(rew_cfg.get("goal", 10.0))
+        self.reward_step = float(rew_cfg.get("step", -0.001))
+        self.reward_wall = float(rew_cfg.get("wall", -0.01))
+        self.reward_timeout = float(rew_cfg.get("timeout", -1.0))
 
         # Seed pool
         self.seed_pool = list(split_seeds(config, split))

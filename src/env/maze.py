@@ -2,7 +2,7 @@
 
 This module knows nothing about agents, views, observations or rewards.
 
-Geometry: a 15 x 15 grid holds a 7 x 7 lattice of "rooms" at odd coordinates.
+Geometry: a 11 x 11 grid holds a 5 x 5 lattice of "rooms" at odd coordinates.
 Cells between rooms are walls or carved passages, so moving between two
 neighbouring rooms costs 2 grid steps. All distances are in GRID steps.
 
@@ -114,10 +114,10 @@ def _path_to(parent : dict , goal : Cell) -> tuple[Cell , ...]:
 
 def generate_maze(
         seed : int ,
-        grid_size : int = 15 ,
+        grid_size : int = 11 ,
         start : Cell = (1, 1) ,
         goal_mode : str = 'random' ,
-        min_goal_path_length : int = 20,
+        min_goal_path_length : int = 6,
         fixed_goal : Optional[Cell] = None
 ) -> Maze :
     """Role: main entry point. Build one complete Maze deterministically from a seed.
@@ -174,7 +174,7 @@ def maze_from_config(seed: int , config:dict) -> Maze:
         grid_size=int(maze["grid_size"]) ,
         start=tuple(maze["start"]) ,
         goal_mode=maze.get("goal_mode", "random"),
-        min_goal_path_length=int(maze.get("min_goal_path_length", 20)),
+        min_goal_path_length=int(maze.get("min_goal_path_length", 6)),
         fixed_goal=tuple(maze["goal"]) if maze.get("goal") is not None else None
     )
 
@@ -210,7 +210,7 @@ if __name__ == "__main__":
         print(f"seed={s} goal={mz.goal} path={mz.shortest_path_length} perfect={is_perfect(mz)}")
         print(render(mz, show_path=True), end="\n\n")
     
-    for name, seeds in (("train", range(0, 10000)), ("val", range(10000, 10100)),
+    for name, seeds in (("train", range(0, 2000)), ("val", range(10000, 10100)),
                     ("test", range(20000, 20100))):
         mazes = [generate_maze(s) for s in seeds]
         lens = np.array([m.shortest_path_length for m in mazes])

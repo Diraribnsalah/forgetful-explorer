@@ -100,7 +100,7 @@ def test_fallback_and_fixed_goal_modes():
     """Impossible threshold -> farthest-room fallback flagged; fixed mode uses the given goal."""
     m = generate_maze(0, min_goal_path_length=999)
     assert m.used_fallback and m.goal != m.start and is_perfect(m)
-    assert generate_maze(3, goal_mode="fixed", fixed_goal=(13, 13)).goal == (13, 13)
+    assert generate_maze(3, goal_mode="fixed", fixed_goal=(9, 9)).goal == (9, 9)
 
 
 @pytest.mark.parametrize("kwargs", [

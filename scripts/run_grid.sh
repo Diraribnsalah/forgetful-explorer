@@ -4,7 +4,7 @@
 #   Phase 1: Parallel training via src/train.py (-j N workers)
 #            -> saves runs/models/<run_id>.zip & <run_id>_final.zip
 #            -> saves runs/logs/<run_id>/training_log.csv
-#   Phase 2: Sequential deterministic evaluation via src/evaluate.py
+#   Phase 2: Sequential stochastic evaluation via src/evaluate.py
 #            -> writes results/summary.csv (27 rows) & results/episodes.csv (2,700 rows)
 #   Phase 3: Packages runs/ and results/ into a single .zip archive
 #
