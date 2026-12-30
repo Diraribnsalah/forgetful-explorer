@@ -1,0 +1,156 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Forgetful Explorer</title>
+<style>
+body{margin:0;background:#0f1420;color:#e8ecf5;font:16px system-ui,sans-serif}
+main{max-width:1200px;margin:auto;padding:24px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:16px 0}
+button,select,input{font:inherit;min-height:40px;border-radius:8px;border:1px solid #47546f;background:#1a2234;color:inherit;padding:0 12px}
+#mazes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}
+canvas{width:100%;aspect-ratio:1}
+[hidden]{display:none}nav a{color:inherit;margin-right:20px}nav a[aria-current]{color:#4fd1c5}
+.small{max-width:440px}table{border-collapse:collapse}td,th{padding:6px 12px;text-align:left}
+.bar{height:14px;border-radius:4px;display:inline-block;vertical-align:middle;margin-right:8px}
+</style></head><body><main>
+<h1>The Forgetful Explorer</h1>
+<nav><a href="#race">Race</a><a href="#playpage">Play</a><a href="#results">Results</a><a href="#about">About</a></nav>
+<section id="race">
+<div class="row">
+<label>Maze <input id="maze" type="number" min="20000" max="20099" value="20007"></label><button id="rand">Random maze</button>
+<label>View <select id="view"><option>3</option><option>5</option><option>7</option></select></label>
+<label>Model seed <select id="seed"><option>0</option><option>1</option><option>2</option></select></label>
+</div>
+<div id="mazes"></div>
+<div class="row">
+<button id="play">Play</button><button id="back">Step back</button><button id="next">Step forward</button><button id="restart">Restart</button>
+<label>Speed <input id="speed" type="range" min="1" max="30" value="6"></label>
+<label><input id="reveal" type="checkbox"> Reveal maze</label><button id="wipe">Wipe LSTM memory here</button>
+</div>
+<p id="status" role="status"></p></section>
+<section id="playpage" hidden>
+<div class="row"><label>View <select id="pview"><option>3</option><option>5</option><option>7</option></select></label><button id="pnew">New maze</button><button id="pgive">Give up and reveal</button></div>
+<p>Find the goal. Use the arrow keys or the buttons.</p>
+<div class="small"><canvas id="pc" width="440" height="440" aria-label="Your view of the maze"></canvas>
+<div class="row"><button data-m="0,-1">Left</button><button data-m="-1,0">Up</button><button data-m="1,0">Down</button><button data-m="0,1">Right</button></div></div>
+<p id="pstatus" role="status"></p>
+</section>
+<section id="results" hidden>
+<div class="row"><label>Measure <select id="metric"><option value="success_rate">Success rate</option><option value="steps_to_goal">Steps to goal (solved mazes)</option><option value="path_efficiency">Path efficiency</option><option value="revisit_rate">Revisit rate</option></select></label></div>
+<p>Means over 3 training seeds on the 100 test mazes. The wall follower uses 1 seed.</p>
+<div id="chart">Loading…</div>
+<h2>Visit heatmap</h2>
+<div class="row"><label>Agent <select id="hagent"><option value="basic">Basic</option><option value="stack">Stack</option><option value="lstm">LSTM</option></select></label><label>View <select id="hview"><option>3</option><option>5</option><option>7</option></select></label><label>Seed <select id="hseed"><option>0</option><option>1</option><option>2</option></select></label><label>Maze <input id="hmaze" type="number" min="20000" max="20099" value="20007"></label></div>
+<div class="small"><canvas id="hc" width="440" height="440" aria-label="Visit heatmap"></canvas></div><p id="hstatus" role="status"></p>
+</section>
+<section id="about" hidden>
+<h2>How much does memory help?</h2>
+<p>Each agent must find the goal in an 11×11 maze while seeing only a small window around itself, within 300 steps. All three learned agents use PPO with the same settings. Only their memory differs.</p>
+<table><tr><th style="color:#f0a04b">Basic</th><td>Sees the current window only.</td></tr><tr><th style="color:#b39dff">Stack</th><td>Sees the last 4 windows.</td></tr><tr><th style="color:#4fd1c5">LSTM</th><td>Carries a learned hidden state from step to step.</td></tr><tr><th style="color:#b8c0cc">Wall follower</th><td>A handwritten right-hand rule, not trained. It is guaranteed to work because these mazes have no loops.</td></tr></table>
+</section>
+</main><script>
+const $=id=>document.getElementById(id);
+const agents={basic:['Basic','#f0a04b'],stack:['Stack','#b39dff'],lstm:['LSTM','#4fd1c5'],wall:['Wall follower','#b8c0cc']};
+for(const [k,[n,c]] of Object.entries(agents))$('mazes').insertAdjacentHTML('beforeend',`<section><h2 style="color:${c}">${n}</h2><canvas id="c_${k}" width="440" height="440" aria-label="${n} maze"></canvas><p id="p_${k}"></p></section>`);
+let data,t=0,timer,wipeAt=-1,request=0;
+const last=()=>Math.max(...Object.values(data.runs).map(r=>r.path.length-1));
+function draw(){
+ if(!data)return;
+ const rad=(data.view-1)/2;
+ for(const [k,[,color]] of Object.entries(agents)){
+  const run=data.runs[k],i=Math.min(t,run.path.length-1),[ar,ac]=run.path[i],x=$('c_'+k).getContext('2d'),s=440/data.grid.length;
+  const near=(p,r,c)=>Math.abs(p[0]-r)<=rad&&Math.abs(p[1]-c)<=rad;
+  data.grid.forEach((row,r)=>row.forEach((wall,c)=>{
+   const level=near([ar,ac],r,c)?2:($('reveal').checked||run.path.slice(0,i).some(p=>near(p,r,c)))?1:0;
+   x.fillStyle=(wall?['#1a2132','#3a4663','#7786ad']:['#0e131f','#242e45','#e8ecf5'])[level];
+   x.fillRect(c*s,r*s,s+1,s+1);
+  }));
+  const dot=([r,c],f,size)=>{x.fillStyle=f;x.beginPath();x.arc((c+.5)*s,(r+.5)*s,s*size,0,7);x.fill()};
+  dot(data.goal,'#ffd75e',.22);dot([ar,ac],color,.36);
+  $('p_'+k).textContent=`Step ${i}, ${run.bumps[i]} wall bumps${run.solved&&i===run.path.length-1?', reached the goal':i===300?', ran out of steps':''}`;
+ }
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
+function go(n){if(!data)return;t=Math.max(0,Math.min(last(),n));draw()}
+function play(){if(!data)return;timer=setInterval(()=>{go(t+1);if(t>=last())stop()},1000/$('speed').value);$('play').textContent='Pause'}
+async function load(keep){
+ stop();const id=++request;data=null;$('status').textContent='Running the agents…';
+ if(!keep){t=0;wipeAt=-1}
+ try{
+  const res=await fetch(`/api/race?maze_seed=${$('maze').value}&view=${$('view').value}&seed=${$('seed').value}&wipe_at=${wipeAt}`);
+  if(!res.ok)throw new Error(res.status);
+  const json=await res.json();if(id!==request)return;
+  data=json;$('status').textContent=wipeAt<0?'':`LSTM memory wiped at step ${wipeAt}.`;draw();
+ }catch(e){if(id===request)$('status').textContent=`Could not run this race (${e.message}). Check the maze number (20000 to 20099) and the server log.`}
+}
+$('play').onclick=()=>timer?stop():play();
+$('next').onclick=()=>{stop();go(t+1)};$('back').onclick=()=>{stop();go(t-1)};$('restart').onclick=()=>{stop();go(0)};
+$('speed').onchange=()=>{if(timer){stop();play()}};
+$('reveal').onchange=draw;
+$('rand').onclick=()=>{$('maze').value=20000+Math.floor(Math.random()*100);load()};
+for(const id of ['maze','view','seed'])$(id).onchange=()=>load();
+$('wipe').onclick=()=>{if(data&&t<data.runs.lstm.path.length-1&&t<300){wipeAt=t;load(true)}else $('status').textContent='Pause at a step before the LSTM finishes, then wipe.'};
+load();
+
+const paint=(x,grid,fill)=>{const s=440/grid.length;grid.forEach((row,r)=>row.forEach((w,c)=>{x.fillStyle=fill(r,c,w);x.fillRect(c*s,r*s,s+1,s+1)}));
+ return (p,f,size)=>{x.fillStyle=f;x.beginPath();x.arc((p[1]+.5)*s,(p[0]+.5)*s,s*size,0,7);x.fill()}};
+// Play
+let P,pid=0;
+function pdraw(){
+ const rad=($('pview').value-1)/2,near=(p,r,c)=>Math.abs(p[0]-r)<=rad&&Math.abs(p[1]-c)<=rad;
+ const dot=paint($('pc').getContext('2d'),P.grid,(r,c,w)=>{const l=near(P.pos,r,c)?2:P.over?1:P.path.some(p=>near(p,r,c))?1:0;return (w?['#0f1420','#3a4663','#7786ad']:['#0f1420','#242e45','#e8ecf5'])[l]});
+ if(P.over||near(P.pos,...P.goal))dot(P.goal,'#ffd75e',.22);
+ dot(P.pos,'#ff6f91',.36);
+}
+async function pnew(n){
+ const id=++pid,maze=n??20000+Math.floor(Math.random()*100),m=await(await fetch('/api/maze?maze_seed='+maze)).json();
+ if(id!==pid)return;
+ P={...m,maze,pos:m.start,path:[m.start],steps:0,over:false};$('pstatus').textContent=`Maze ${maze}`;pdraw();
+}
+function move(dr,dc){
+ if(!P||P.over)return;
+ const r=P.pos[0]+dr,c=P.pos[1]+dc;P.steps++;
+ if(P.grid[r]?.[c]===0){P.pos=[r,c];P.path.push(P.pos)}
+ $('pstatus').textContent=`Maze ${P.maze}, step ${P.steps}`;
+ if((r===P.goal[0]&&c===P.goal[1])||P.steps===300)finish();else pdraw();
+}
+async function finish(){
+ if(!P||P.over)return;
+ P.over=true;pdraw();const id=pid,won=P.pos[0]===P.goal[0]&&P.pos[1]===P.goal[1];
+ const head=won?`You reached the goal in ${P.steps} steps.`:`You stopped after ${P.steps} steps.`;
+ $('pstatus').textContent=head+' Running the agents…';
+ const j=await(await fetch(`/api/race?maze_seed=${P.maze}&view=${$('pview').value}`)).json();
+ if(id!==pid)return;
+ $('pstatus').textContent=head+' Seed 0 agents: '+Object.entries(j.runs).map(([k,v])=>`${agents[k][0]} ${v.solved?v.path.length-1+' steps':'failed'}`).join(', ')+'.';
+}
+$('pnew').onclick=()=>pnew();$('pgive').onclick=finish;$('pview').onchange=()=>pnew(P?.maze);
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>move(...b.dataset.m.split(',').map(Number)));
+addEventListener('keydown',e=>{const m={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[e.key];if(m&&!$('playpage').hidden&&e.target.tagName!=='SELECT'){e.preventDefault();move(...m)}});
+// Results
+let R;
+function chart(){
+ if(!R)return;
+ const k=$('metric').value,pct=k!=='steps_to_goal',max=pct?1:Math.max(...R.map(r=>r[k]||0));
+ $('chart').innerHTML=[3,5,7].map(v=>`<h3>${v}×${v} view</h3>`+Object.entries(agents).map(([a,[n,col]])=>{const y=R.find(r=>r.agent===a&&r.view===v)?.[k];return `<div>${n}<br><span class="bar" style="width:${(y||0)/max*70}%;background:${col}"></span>${y==null?'not available':pct?(y*100).toFixed(0)+'%':y.toFixed(1)}</div>`}).join('')).join('');
+}
+async function heat(){
+ const q=`maze_seed=${$('hmaze').value}`;
+ try{
+  const [a,b]=await Promise.all([fetch('/api/maze?'+q),fetch(`/api/visits?${q}&agent=${$('hagent').value}&view=${$('hview').value}&seed=${$('hseed').value}`)]);
+  if(!a.ok||!b.ok)throw 0;
+  const m=await a.json(),h=await b.json(),max=Math.max(1,...h.counts.flat());
+  const dot=paint($('hc').getContext('2d'),m.grid,(r,c,w)=>w?'#3a4663':h.counts[r][c]?`rgb(255,${Math.round(230-180*h.counts[r][c]/max)},60)`:'#e8ecf5');
+  dot(m.start,'#2563eb',.25);dot(m.goal,'#16a34a',.25);
+  $('hstatus').textContent=`${h.solved?'Solved':'Not solved'} in the saved evaluation. Redder means visited more often (up to ${max}). Blue: start. Green: goal.`;
+ }catch{$('hstatus').textContent='No saved data for this choice.'}
+}
+$('metric').onchange=chart;
+for(const id of ['hagent','hview','hseed','hmaze'])$(id).onchange=heat;
+// Pages
+function route(){
+ const page=['playpage','results','about'].includes(location.hash.slice(1))?location.hash.slice(1):'race';
+ document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!==page);
+ document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+page?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+ if(page!=='race')stop();
+ if(page==='playpage'&&!P)pnew();
+ if(page==='results'&&!R){heat();fetch('/api/results').then(r=>r.ok?r.json():Promise.reject()).then(j=>{R=j;chart()}).catch(()=>$('chart').textContent='Could not load the results. Check the server log.')}
+}
+addEventListener('hashchange',route);route();
+</script></body></html>

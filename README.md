@@ -30,10 +30,10 @@ Success rate on the test mazes (mean ± standard deviation over 3 seeds):
 
 Reference baselines (the same for every view size):
 
-| Baseline | Success rate | Path efficiency | Revisit rate |
-|----------|--------------|-----------------|--------------|
-| Random agent | 30.0% | 0.11 | 0.40 |
-| Wall follower | 100% | 0.90 | 0.05 |
+| Baseline | Success rate | Path efficiency |
+|----------|--------------|-----------------|
+| Random agent (seed 0) | 31% | 0.10 |
+| Wall follower | 100% | 0.90 |
 
 The LSTM agent is the best of the three learned agents. The hand-coded wall follower beats all of them, using a rule that is guaranteed to work because these mazes have no loops.
 
@@ -44,6 +44,22 @@ python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
+
+## Web app
+
+An interactive app to explore and test the agents, using the trained models in `runs_export.zip` (no need to unzip it).
+
+```bash
+pip install -r requirements.txt -r app/requirements.txt
+uvicorn app.server:app
+```
+
+Then open http://127.0.0.1:8000.
+
+- **Race:** the three agents and the wall follower on the same test maze.
+- **Play:** solve a maze yourself with a limited view, then compare with the agents.
+- **Results:** charts and visit heatmaps from the saved evaluation.
+- **About:** the task and the four agents.
 
 ## Usage
 
@@ -73,13 +89,15 @@ After all evaluations, `src/analyze.py` produces the statistics and figures.
 
 ```
 configs/    base.yaml and the 27 experiment files
+app/        web app (FastAPI server and one HTML page)
 src/        environment, agents, baselines, training, evaluation, analysis
 scripts/    config generation, smoke test, pilot, grid and baseline runs
 tests/      maze and environment tests
-docs/       design document and report
+docs/       design document
 results/    summary.csv, episodes.csv, baselines.csv
 figures/    generated plots
 runs/       models and training logs (not committed)
+runs_export.zip   archive of the trained models and logs
 ```
 
 ## Limitations
