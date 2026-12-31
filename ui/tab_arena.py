@@ -413,6 +413,12 @@ def _make_action_prob_fig(probs: list[float], agent: str, step_idx: int) -> go.F
     return fig
 
 
+def _pick_random_maze(test_seeds: list[int]) -> None:
+    current = st.session_state.get("arena_maze_seed")
+    choices = [s for s in test_seeds if s != current] or test_seeds
+    st.session_state["arena_maze_seed"] = random.choice(choices)
+
+
 def render_arena_tab(cfg: dict[str, Any]) -> None:
     """Render the animated 4-agent Race tab with live LSTM memory wipe."""
     st.subheader("Live Agent Race")
@@ -452,9 +458,13 @@ def render_arena_tab(cfg: dict[str, Any]) -> None:
             key="arena_ckpt_which",
         )
         c5.markdown("<div style='height:27px'></div>", unsafe_allow_html=True)
-        if c5.button("Random Maze", icon=":material/shuffle:", use_container_width=True):
-            st.session_state["arena_maze_seed"] = random.choice(test_seeds)
-            st.rerun()
+        c5.button(
+            "Random Maze",
+            icon=":material/shuffle:",
+            on_click=_pick_random_maze,
+            args=(test_seeds,),
+            use_container_width=True,
+        )
 
     missing = [
         get_checkpoint_path(cfg, agent, chosen_view, chosen_seed, which=which_ckpt).name
