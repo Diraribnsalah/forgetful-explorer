@@ -1,5 +1,12 @@
 .venv/
 __pycache__/
 .pytest_cache/
-runs/
 report/
+results/leaderboard.db
+results/leaderboard.db-*
+runs_export.zip
+
+runs/*
+!runs/models/
+runs/models/*
+!runs/models/*.zip
