@@ -72,11 +72,9 @@ Constant across view sizes:
 - **Larger local views slightly hurt performance at this budget.** Every learned agent peaks at 5 × 5 and dips at 7 × 7 (−2.0 pp Basic, −5.3 pp Stack, −3.3 pp LSTM), suggesting that higher observation dimensionality increases optimization difficulty for a fixed 500k-step budget.
 - **Classical algorithms remain strong on perfect mazes.** Because these mazes contain no loops, the hand-coded wall follower is mathematically guaranteed to reach the exit, achieving a 100% solve rate and 0.90 path efficiency — setting a clear upper benchmark for learned policies.
 
-<!-- Uncomment once you commit a summary chart or demo GIF:
 <p align="center">
-  <img src="figures/YOUR_RESULT_PLOT.png" alt="Success rate comparison across view sizes and memory architectures" width="85%" />
+  <img src="figures/demo.gif" alt="The Forgetful Explorer AI race demo" width="85%" />
 </p>
--->
 
 ---
 
@@ -186,7 +184,7 @@ forgetful-explorer/
 ├── runs/
 │   └── models/         # 54 trained checkpoints (.zip: best + final per run)
 ├── docs/               # Project design document
-└── app/                # Earlier FastAPI web app (legacy)
+      
 ```
 
 ---
