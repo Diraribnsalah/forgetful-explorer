@@ -84,7 +84,7 @@ Constant across view sizes:
 
 Explore the trained policies, race them side-by-side, and test your own spatial memory using the **Streamlit** dashboard.
 
-- **Live Demo:** [`https://YOUR-APP-URL.streamlit.app`](https://forgetful-explorer.streamlit.app/) *(hosted on Streamlit Community Cloud)*
+- **Live Demo:** [`https://forgetful-explorer.streamlit.app/`](https://forgetful-explorer.streamlit.app/) *(hosted on Streamlit Community Cloud)*
 
 ### Features & Tabs
 
